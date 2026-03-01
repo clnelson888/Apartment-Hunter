@@ -6,6 +6,7 @@ import WeightSliders from '../components/WeightSliders'
 
 const DEFAULT_SETTINGS = {
   google_maps_api_key: '',
+  rentcast_api_key: '',
   default_work_address: '',
   default_departure_time: '08:00',
   weight_total_cost: '40',
@@ -123,6 +124,44 @@ export default function Settings() {
         {!form.google_maps_api_key && (
           <p className="text-xs text-slate-400 mt-1">
             No key set — using free OSRM fallback (driving time only, no live traffic).
+          </p>
+        )}
+      </div>
+
+      {/* RentCast API Key */}
+      <div className="card p-5">
+        <h2 className="section-title flex items-center gap-2">
+          <Key size={16} className="text-blue-600" />
+          RentCast API Key
+        </h2>
+        <p className="text-sm text-slate-500 mb-4">
+          Required for the Search Listings feature — bulk-pull active rental listings by city, state, or zip code.
+          Get a free key (50 calls/month) at{' '}
+          <a
+            href="https://app.rentcast.io/app/api"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-blue-600 font-medium hover:underline"
+          >
+            app.rentcast.io/app/api
+          </a>.
+        </p>
+        <input
+          type="password"
+          name="rentcast_api_key"
+          className="input"
+          placeholder="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          value={form.rentcast_api_key}
+          onChange={handleChange}
+          autoComplete="off"
+        />
+        {form.rentcast_api_key ? (
+          <p className="text-xs text-green-600 mt-1 flex items-center gap-1">
+            <CheckCircle2 size={12} /> API key saved — Search Listings is enabled.
+          </p>
+        ) : (
+          <p className="text-xs text-slate-400 mt-1">
+            No key set — Search Listings will not be available.
           </p>
         )}
       </div>

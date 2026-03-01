@@ -6,6 +6,7 @@ import AddEditApartment from './pages/AddEditApartment'
 import ApartmentDetail from './pages/ApartmentDetail'
 import Compare from './pages/Compare'
 import Settings from './pages/Settings'
+import SearchListings from './pages/SearchListings'
 
 export default function App() {
   return (
@@ -18,6 +19,7 @@ export default function App() {
           <Route path="apartments/:id" element={<ApartmentDetail />} />
           <Route path="apartments/:id/edit" element={<AddEditApartment />} />
           <Route path="compare" element={<Compare />} />
+          <Route path="search" element={<SearchListings />} />
           <Route path="settings" element={<Settings />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

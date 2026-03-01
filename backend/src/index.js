@@ -8,6 +8,7 @@ const apartmentsRouter = require('./routes/apartments');
 const scraperRouter = require('./routes/scraper');
 const commuteRouter = require('./routes/commute');
 const settingsRouter = require('./routes/settings');
+const searchRouter = require('./routes/search');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -33,6 +34,7 @@ app.use('/api/apartments', apartmentsRouter);
 app.use('/api/scrape', scraperRouter);
 app.use('/api/commute', commuteRouter);
 app.use('/api/settings', settingsRouter);
+app.use('/api/search', searchRouter);
 
 app.get('/api/health', (_, res) => res.json({ status: 'ok', timestamp: new Date().toISOString() }));
 

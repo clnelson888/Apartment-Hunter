@@ -5,6 +5,73 @@ const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
   '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
+// ─── Browser singleton ────────────────────────────────────────────────────────
+
+let _browser = null;
+
+async function getBrowser() {
+  if (_browser && _browser.isConnected()) return _browser;
+  const { chromium } = require('playwright');
+  _browser = await chromium.launch({
+    headless: true,
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+  });
+  return _browser;
+}
+
+async function fetchWithPlaywright(url) {
+  const browser = await getBrowser();
+  const context = await browser.newContext({
+    userAgent: USER_AGENT,
+    extraHTTPHeaders: {
+      'Accept-Language': 'en-US,en;q=0.9',
+      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+    },
+    viewport: { width: 1366, height: 768 },
+  });
+  const page = await context.newPage();
+  try {
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    // Brief pause for any JS-driven content to settle
+    await page.waitForTimeout(1800);
+    return await page.content();
+  } finally {
+    await context.close();
+  }
+}
+
+async function fetchWithAxios(url) {
+  const resp = await axios.get(url, {
+    headers: {
+      'User-Agent': USER_AGENT,
+      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Accept-Language': 'en-US,en;q=0.5',
+      'Accept-Encoding': 'gzip, deflate, br',
+      'Connection': 'keep-alive',
+      'Upgrade-Insecure-Requests': '1',
+    },
+    timeout: 15000,
+    maxRedirects: 5,
+  });
+  return resp.data;
+}
+
+async function fetchHtml(url) {
+  try {
+    return await fetchWithPlaywright(url);
+  } catch (pwErr) {
+    // Playwright not installed or browser binary missing — fall back to axios
+    const isMissing =
+      pwErr.code === 'MODULE_NOT_FOUND' ||
+      (pwErr.message && pwErr.message.includes('Executable'));
+    if (isMissing) {
+      console.warn('[scraper] Playwright unavailable, falling back to axios. Run: npm run setup:browsers');
+      return fetchWithAxios(url);
+    }
+    throw pwErr;
+  }
+}
+
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function parsePrice(text) {
@@ -324,19 +391,7 @@ function extractWithRegex(bodyText) {
 async function scrapeApartment(url) {
   let html;
   try {
-    const resp = await axios.get(url, {
-      headers: {
-        'User-Agent': USER_AGENT,
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.5',
-        'Accept-Encoding': 'gzip, deflate, br',
-        'Connection': 'keep-alive',
-        'Upgrade-Insecure-Requests': '1',
-      },
-      timeout: 15000,
-      maxRedirects: 5,
-    });
-    html = resp.data;
+    html = await fetchHtml(url);
   } catch (err) {
     throw new Error(`Failed to fetch URL: ${err.message}`);
   }

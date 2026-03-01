@@ -104,6 +104,7 @@ CREATE TABLE IF NOT EXISTS settings (
 
 INSERT OR IGNORE INTO settings (key, value) VALUES
   ('google_maps_api_key',   ''),
+  ('rentcast_api_key',      ''),
   ('default_work_address',  ''),
   ('default_departure_time','08:00'),
   ('weight_total_cost',     '40'),

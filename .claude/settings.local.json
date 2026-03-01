@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "WebFetch(domain:api.apartments.com)",
+      "WebFetch(domain:rollout.com)",
+      "WebFetch(domain:apitracker.io)"
+    ]
+  }
+}
