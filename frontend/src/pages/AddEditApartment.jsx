@@ -1,12 +1,16 @@
 import { useState, useEffect } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Save, Loader2, Link as LinkIcon, ChevronDown, ChevronUp } from 'lucide-react'
-import { getApartment, createApartment, updateApartment, getSettings } from '../api/client'
+import { Save, Loader2, Link as LinkIcon, ChevronDown, ChevronUp, X, Upload, ImageIcon, Pencil, CheckSquare } from 'lucide-react'
+import {
+  getApartment, createApartment, updateApartment, getSettings,
+  getComplexes, createComplex, uploadApartmentImage, deleteApartmentImage,
+} from '../api/client'
 import ScrapeModal from '../components/ScrapeModal'
 
 const EMPTY = {
   nickname: '', address: '', unit_number: '', floor: '', source_url: '', status: 'considering',
+  complex_id: null,
   bedrooms: '', bathrooms: '', sqft: '', available_date: '', lease_term_months: '',
   application_fee: '', deposit: '', deposit_refundable: true, base_rent: '',
   fee_parking: '', fee_trash: '', fee_pet: '', fee_internet: '', fee_electricity: '',
@@ -19,6 +23,7 @@ const EMPTY = {
   has_storage: false, has_ev_charging: false, has_concierge: false, furnished: false, smoking_allowed: false,
   commute_work_address: '', commute_departure_time: '08:00',
   personal_rating: '', pros: '', cons: '', notes: '',
+  images: [],
 }
 
 function Section({ title, children, defaultOpen = true }) {
@@ -91,8 +96,24 @@ export default function AddEditApartment() {
 
   const [form, setForm] = useState(EMPTY)
   const [showScrape, setShowScrape] = useState(false)
+  const [localComplexes, setLocalComplexes] = useState(null) // null = use query data
+  const [showNewComplex, setShowNewComplex] = useState(false)
+  const [newComplexName, setNewComplexName] = useState('')
+  const [newComplexAddr, setNewComplexAddr] = useState('')
+  const [newImageUrl, setNewImageUrl] = useState('')
+  const [imageUploading, setImageUploading] = useState(false)
+  const [showApplyDefaults, setShowApplyDefaults] = useState(false)
+  const [defaultGroups, setDefaultGroups] = useState({
+    fees: true,
+    oneTime: true,
+    parking: true,
+    petPolicy: true,
+    amenities: true,
+  })
 
   const { data: settings = {} } = useQuery({ queryKey: ['settings'], queryFn: getSettings })
+  const { data: complexesData = [] } = useQuery({ queryKey: ['complexes'], queryFn: getComplexes })
+  const complexes = localComplexes ?? complexesData
 
   const { data: existing, isLoading } = useQuery({
     queryKey: ['apartment', id],
@@ -105,9 +126,17 @@ export default function AddEditApartment() {
       const f = {}
       Object.keys(EMPTY).forEach((k) => {
         const v = existing[k]
-        if (v == null || v === '') f[k] = EMPTY[k]
-        else if (typeof EMPTY[k] === 'boolean') f[k] = Boolean(v)
-        else f[k] = v
+        if (k === 'images') {
+          f[k] = Array.isArray(v) ? v : []
+        } else if (k === 'complex_id') {
+          f[k] = v ?? null
+        } else if (v == null || v === '') {
+          f[k] = EMPTY[k]
+        } else if (typeof EMPTY[k] === 'boolean') {
+          f[k] = Boolean(v)
+        } else {
+          f[k] = v
+        }
       })
       setForm(f)
     }
@@ -153,10 +182,107 @@ export default function AddEditApartment() {
     })
   }
 
+  async function handleCreateComplex() {
+    if (!newComplexName.trim()) return
+    try {
+      const created = await createComplex({ name: newComplexName.trim(), address: newComplexAddr.trim() })
+      setLocalComplexes([...complexes, created])
+      set('complex_id', created.id)
+      if (created.address && !form.address) set('address', created.address)
+      qc.invalidateQueries({ queryKey: ['complexes'] })
+      setNewComplexName('')
+      setNewComplexAddr('')
+      setShowNewComplex(false)
+    } catch {
+      alert('Failed to create complex')
+    }
+  }
+
+  function handleComplexChange(e) {
+    const selectedId = Number(e.target.value) || null
+    set('complex_id', selectedId)
+    if (selectedId) {
+      const c = complexes.find((cx) => cx.id === selectedId)
+      if (c?.address && !form.address) set('address', c.address)
+    }
+  }
+
+  const FIELD_GROUPS = {
+    fees: ['fee_parking', 'fee_trash', 'fee_pet', 'fee_internet', 'fee_electricity',
+           'fee_gas', 'fee_water', 'fee_sewer', 'fee_renter_insurance', 'fee_storage',
+           'fee_amenity', 'fee_laundry', 'fee_other', 'fee_other_description'],
+    oneTime: ['application_fee', 'deposit', 'deposit_refundable', 'pet_deposit'],
+    parking: ['parking_type', 'parking_spots'],
+    petPolicy: ['pet_friendly', 'pet_restrictions'],
+    amenities: ['has_gym', 'has_pool', 'has_in_unit_laundry', 'has_laundry_in_building',
+                'has_dishwasher', 'has_ac', 'has_heat', 'has_balcony', 'has_yard',
+                'has_storage', 'has_ev_charging', 'has_concierge', 'furnished', 'smoking_allowed'],
+  }
+
+  function handleApplyComplexDefaults() {
+    const selectedComplex = complexes.find((cx) => cx.id === form.complex_id)
+    if (!selectedComplex?.template) return
+    const tpl = selectedComplex.template
+    setForm((f) => {
+      const next = { ...f }
+      Object.entries(FIELD_GROUPS).forEach(([group, fields]) => {
+        if (!defaultGroups[group]) return
+        fields.forEach((field) => {
+          const val = tpl[field]
+          if (val == null) return
+          if (typeof EMPTY[field] === 'boolean') {
+            next[field] = Boolean(val)
+          } else {
+            next[field] = val === 0 ? 0 : (val || EMPTY[field])
+          }
+        })
+      })
+      return next
+    })
+    setShowApplyDefaults(false)
+  }
+
+  function handleAddImageUrl() {
+    if (!newImageUrl.trim()) return
+    set('images', [...(form.images || []), newImageUrl.trim()])
+    setNewImageUrl('')
+  }
+
+  function handleRemoveImage(url) {
+    set('images', (form.images || []).filter((u) => u !== url))
+    // If editing and it's a local upload, also delete from server
+    if (isEdit && url.startsWith('/uploads/')) {
+      deleteApartmentImage(id, url).catch(() => {})
+    }
+  }
+
+  async function handleFileUpload(e) {
+    if (!isEdit) return
+    const files = Array.from(e.target.files)
+    if (!files.length) return
+    setImageUploading(true)
+    try {
+      for (const file of files) {
+        const result = await uploadApartmentImage(id, file)
+        set('images', result.images)
+      }
+      qc.invalidateQueries({ queryKey: ['apartment', id] })
+    } catch {
+      alert('Failed to upload image')
+    } finally {
+      setImageUploading(false)
+      e.target.value = ''
+    }
+  }
+
   function preparePayload() {
     const payload = {}
     Object.entries(form).forEach(([k, v]) => {
-      if (v === '' || v === null || v === undefined) {
+      if (k === 'images') {
+        payload[k] = v // already an array
+      } else if (k === 'complex_id') {
+        payload[k] = v // null or number
+      } else if (v === '' || v === null || v === undefined) {
         payload[k] = null
       } else if (typeof v === 'boolean') {
         payload[k] = v ? 1 : 0
@@ -164,7 +290,6 @@ export default function AddEditApartment() {
         payload[k] = v
       }
     })
-    // Ensure nickname
     if (!payload.nickname || !payload.nickname.trim()) {
       throw new Error('Apartment name is required')
     }
@@ -194,6 +319,8 @@ export default function AddEditApartment() {
     { name: 'fee_amenity', label: 'Amenity / Building Fee' },
     { name: 'fee_laundry', label: 'Laundry (coin-op est.)' },
   ]
+
+  const currentImages = Array.isArray(form.images) ? form.images : []
 
   if (isLoading) return <div className="flex items-center justify-center h-64 text-slate-400">Loading…</div>
 
@@ -254,6 +381,115 @@ export default function AddEditApartment() {
               <option value="rejected">Rejected</option>
             </select>
           </Field>
+          <div className="sm:col-span-2">
+            <Field label="Complex / Building" hint="Group this listing under a building complex for easy comparison">
+              <div className="flex gap-2">
+                <select
+                  className="input flex-1"
+                  value={form.complex_id || ''}
+                  onChange={handleComplexChange}
+                >
+                  <option value="">— No complex —</option>
+                  {complexes.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}{c.address ? ` — ${c.address}` : ''}</option>
+                  ))}
+                </select>
+                {form.complex_id && (
+                  <Link
+                    to={`/complexes/${form.complex_id}/edit`}
+                    className="btn-secondary text-sm whitespace-nowrap"
+                    title="Edit complex"
+                  >
+                    <Pencil size={14} />
+                  </Link>
+                )}
+                <button
+                  type="button"
+                  className="btn-secondary text-sm whitespace-nowrap"
+                  onClick={() => setShowNewComplex((v) => !v)}
+                >
+                  + New
+                </button>
+              </div>
+
+              {/* Apply Complex Defaults panel */}
+              {form.complex_id && (() => {
+                const sel = complexes.find((cx) => cx.id === form.complex_id)
+                const hasTpl = sel?.template && Object.values(sel.template).some((v) => v != null && v !== '' && v !== 0 && v !== false)
+                if (!hasTpl) return null
+                return (
+                  <div className="mt-2">
+                    <button
+                      type="button"
+                      className="flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-800 font-medium"
+                      onClick={() => setShowApplyDefaults((v) => !v)}
+                    >
+                      <CheckSquare size={14} />
+                      Apply complex defaults
+                      {showApplyDefaults ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                    </button>
+                    {showApplyDefaults && (
+                      <div className="mt-2 p-3 bg-blue-50 border border-blue-200 rounded-lg space-y-2">
+                        <p className="text-xs text-blue-700 font-medium">Select which defaults to apply from <span className="font-semibold">{sel.name}</span>:</p>
+                        <div className="grid sm:grid-cols-2 gap-2">
+                          {[
+                            ['fees', 'Monthly Fees'],
+                            ['oneTime', 'One-Time Costs'],
+                            ['parking', 'Parking'],
+                            ['petPolicy', 'Pet Policy'],
+                            ['amenities', 'Amenities'],
+                          ].map(([key, label]) => (
+                            <label key={key} className="flex items-center gap-2 cursor-pointer text-sm text-blue-800">
+                              <input
+                                type="checkbox"
+                                className="rounded border-blue-300 text-blue-600"
+                                checked={defaultGroups[key]}
+                                onChange={(e) => setDefaultGroups((g) => ({ ...g, [key]: e.target.checked }))}
+                              />
+                              {label}
+                            </label>
+                          ))}
+                        </div>
+                        <div className="flex gap-2 pt-1">
+                          <button type="button" className="btn-primary text-sm" onClick={handleApplyComplexDefaults}>
+                            Apply Selected
+                          </button>
+                          <button type="button" className="btn-secondary text-sm" onClick={() => setShowApplyDefaults(false)}>
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )
+              })()}
+
+              {showNewComplex && (
+                <div className="mt-2 p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2">
+                  <input
+                    className="input"
+                    placeholder="Complex name *"
+                    value={newComplexName}
+                    onChange={(e) => setNewComplexName(e.target.value)}
+                  />
+                  <input
+                    className="input"
+                    placeholder="Address (optional)"
+                    value={newComplexAddr}
+                    onChange={(e) => setNewComplexAddr(e.target.value)}
+                  />
+                  <div className="flex gap-2">
+                    <button type="button" className="btn-primary text-sm" onClick={handleCreateComplex}>
+                      Create Complex
+                    </button>
+                    <button type="button" className="btn-secondary text-sm" onClick={() => setShowNewComplex(false)}>
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+            </Field>
+          </div>
           <Field label="Street Address">
             <input type="text" name="address" className="input" value={form.address} onChange={handleChange} placeholder="123 Main St, City, ST 12345" />
           </Field>
@@ -438,6 +674,58 @@ export default function AddEditApartment() {
         <p className="text-xs text-slate-400 mt-2">
           Save the apartment, then open it to calculate the commute time using your address.
         </p>
+      </Section>
+
+      {/* Photos */}
+      <Section title="Photos" defaultOpen={false}>
+        <div className="mt-4 space-y-4">
+          {/* Existing images */}
+          {currentImages.length > 0 && (
+            <div className="flex gap-2 flex-wrap">
+              {currentImages.map((url, i) => (
+                <div key={i} className="relative group">
+                  <img src={url} alt={`Photo ${i + 1}`} className="h-24 w-24 object-cover rounded-lg border border-slate-200" />
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveImage(url)}
+                    className="absolute -top-1.5 -right-1.5 bg-red-500 text-white rounded-full p-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Add by URL */}
+          <div className="flex gap-2">
+            <input
+              type="url"
+              className="input flex-1"
+              placeholder="Paste image URL…"
+              value={newImageUrl}
+              onChange={(e) => setNewImageUrl(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddImageUrl() } }}
+            />
+            <button type="button" className="btn-secondary text-sm whitespace-nowrap" onClick={handleAddImageUrl}>
+              <ImageIcon size={14} /> Add URL
+            </button>
+          </div>
+
+          {/* File upload (edit mode only) */}
+          {isEdit ? (
+            <label className={`flex items-center gap-2 btn-secondary text-sm cursor-pointer w-fit ${imageUploading ? 'opacity-50 pointer-events-none' : ''}`}>
+              <input type="file" className="sr-only" accept="image/*" multiple onChange={handleFileUpload} disabled={imageUploading} />
+              <Upload size={14} />
+              {imageUploading ? 'Uploading…' : 'Upload from Device'}
+            </label>
+          ) : (
+            <p className="text-xs text-slate-400 flex items-center gap-1.5">
+              <Upload size={12} />
+              Save this listing first to upload photos from your device.
+            </p>
+          )}
+        </div>
       </Section>
 
       {/* Notes & Rating */}

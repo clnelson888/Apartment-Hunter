@@ -55,3 +55,13 @@ export function statusColor(status) {
 export function pluralize(n, word) {
   return `${n} ${word}${n !== 1 ? 's' : ''}`
 }
+
+export function formatRentRange(apt) {
+  const plans = apt.floor_plans
+  if (!plans || plans.length === 0) return formatCurrency(apt.base_rent)
+  const rents = plans.map((p) => p.base_rent).filter((r) => r != null && r > 0)
+  if (rents.length === 0) return formatCurrency(apt.base_rent)
+  const min = Math.min(...rents)
+  const max = Math.max(...rents)
+  return min === max ? formatCurrency(min) : `${formatCurrency(min)}–${formatCurrency(max)}`
+}

@@ -12,9 +12,24 @@ if (!fs.existsSync(DATA_DIR)) {
 }
 
 const db = new Database(DB_PATH);
+db.pragma('foreign_keys = ON');
 
 // Initialize schema (idempotent — uses IF NOT EXISTS and INSERT OR IGNORE)
 const schema = fs.readFileSync(SCHEMA_PATH, 'utf-8');
 db.exec(schema);
+
+// Idempotent column migrations
+const aptCols = db.prepare('PRAGMA table_info(apartments)').all().map((c) => c.name);
+if (!aptCols.includes('complex_id')) {
+  db.exec('ALTER TABLE apartments ADD COLUMN complex_id INTEGER REFERENCES complexes(id) ON DELETE SET NULL');
+}
+
+const complexCols = db.prepare('PRAGMA table_info(complexes)').all().map((c) => c.name);
+if (!complexCols.includes('template')) {
+  db.exec("ALTER TABLE complexes ADD COLUMN template TEXT DEFAULT '{}'");
+}
+
+if (!aptCols.includes('latitude'))  db.exec('ALTER TABLE apartments ADD COLUMN latitude REAL');
+if (!aptCols.includes('longitude')) db.exec('ALTER TABLE apartments ADD COLUMN longitude REAL');
 
 module.exports = db;

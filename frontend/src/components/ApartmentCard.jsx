@@ -38,7 +38,7 @@ export default function ApartmentCard({ apartment, allApartments, settings }) {
         <div className="flex items-center gap-1.5 text-slate-700">
           <DollarSign size={14} className="text-slate-400 shrink-0" />
           <span className="font-medium text-slate-900">{formatCurrency(apartment.base_rent)}</span>
-          <span className="text-slate-400">/mo base</span>
+          <span className="text-slate-400">/mo</span>
         </div>
         {total > apartment.base_rent && (
           <div className="flex items-center gap-1.5 text-slate-700">

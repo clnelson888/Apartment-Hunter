@@ -1,7 +1,7 @@
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Edit, Trash2, GitCompare, MapPin, Calendar, ExternalLink, CheckCircle2, XCircle, Star, Car } from 'lucide-react'
-import { getApartment, getApartments, getSettings, deleteApartment } from '../api/client'
+import { Edit, Trash2, GitCompare, MapPin, Calendar, ExternalLink, CheckCircle2, XCircle, Star, Car, Copy, Building2 } from 'lucide-react'
+import { getApartment, getApartments, getSettings, deleteApartment, duplicateApartment } from '../api/client'
 import { ScoreBadge, ScoreBar } from '../components/ScoreBadge'
 import StatusBadge from '../components/StatusBadge'
 import FeeBreakdown from '../components/FeeBreakdown'
@@ -35,6 +35,14 @@ export default function ApartmentDetail() {
     },
   })
 
+  const dupMut = useMutation({
+    mutationFn: duplicateApartment,
+    onSuccess: (newApt) => {
+      qc.invalidateQueries({ queryKey: ['apartments'] })
+      navigate(`/apartments/${newApt.id}/edit`)
+    },
+  })
+
   if (isLoading) return <div className="flex items-center justify-center h-64 text-slate-400">Loading…</div>
   if (!apt) return <div className="text-center py-16 text-slate-400">Apartment not found.</div>
 
@@ -58,8 +66,14 @@ export default function ApartmentDetail() {
             <StatusBadge status={apt.status} />
             {score != null && <ScoreBadge score={score} size="lg" />}
           </div>
+          {apt.complex && (
+            <p className="flex items-center gap-1.5 text-slate-500 text-sm mt-0.5">
+              <Building2 size={13} className="shrink-0" />
+              {apt.complex.name}
+            </p>
+          )}
           {apt.address && (
-            <p className="flex items-center gap-1.5 text-slate-500 text-sm mt-1">
+            <p className="flex items-center gap-1.5 text-slate-500 text-sm mt-0.5">
               <MapPin size={14} className="shrink-0" />
               {apt.address}
               {apt.unit_number && ` — Unit #${apt.unit_number}`}
@@ -76,6 +90,14 @@ export default function ApartmentDetail() {
           <Link to={`/compare?ids=${id}`} className="btn-secondary">
             <GitCompare size={15} /> Compare
           </Link>
+          <button
+            className="btn-secondary"
+            onClick={() => dupMut.mutate(id)}
+            disabled={dupMut.isPending}
+            title="Duplicate this listing"
+          >
+            <Copy size={15} /> {dupMut.isPending ? 'Duplicating…' : 'Duplicate'}
+          </button>
           <Link to={`/apartments/${id}/edit`} className="btn-secondary">
             <Edit size={15} /> Edit
           </Link>

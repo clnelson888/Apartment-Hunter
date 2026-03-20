@@ -1,12 +1,12 @@
 import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Plus, Trash2, GitCompare, ChevronUp, ChevronDown, Search, Filter } from 'lucide-react'
+import { Plus, Trash2, GitCompare, ChevronUp, ChevronDown, ChevronRight, Search, Building2 } from 'lucide-react'
 import { getApartments, getSettings, deleteApartment } from '../api/client'
 import { ScoreBadge } from '../components/ScoreBadge'
 import StatusBadge from '../components/StatusBadge'
 import { calculateScore, parseWeights, calculateTotalMonthly } from '../utils/scoring'
-import { formatCurrency, formatMinutes, formatBedsBaths, formatSqft } from '../utils/formatters'
+import { formatCurrency, formatMinutes, formatBedsBaths, formatSqft, formatRentRange } from '../utils/formatters'
 
 const STATUSES = ['all', 'considering', 'visited', 'applied', 'rejected']
 
@@ -18,11 +18,12 @@ function SortIcon({ col, sort }) {
 }
 
 export default function ApartmentList() {
-  const [searchParams, setSearchParams] = useSearchParams()
+  const [searchParams] = useSearchParams()
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState(searchParams.get('status') || 'all')
   const [sort, setSort] = useState({ col: 'score', dir: 'desc' })
   const [selected, setSelected] = useState(new Set())
+  const [collapsed, setCollapsed] = useState(new Set())
   const qc = useQueryClient()
 
   const { data: apartments = [], isLoading } = useQuery({
@@ -54,7 +55,8 @@ export default function ApartmentList() {
       list = list.filter(
         (a) =>
           (a.nickname || '').toLowerCase().includes(q) ||
-          (a.address || '').toLowerCase().includes(q)
+          (a.address || '').toLowerCase().includes(q) ||
+          (a.complex?.name || '').toLowerCase().includes(q)
       )
     }
 
@@ -70,6 +72,23 @@ export default function ApartmentList() {
     return list
   }, [apartments, statusFilter, search, sort, weights])
 
+  // Group rows: complexes get a header row, ungrouped go straight to the table
+  const { grouped, ungrouped } = useMemo(() => {
+    const complexMap = new Map()
+    const ungrouped = []
+    for (const apt of rows) {
+      if (apt.complex_id && apt.complex) {
+        if (!complexMap.has(apt.complex_id)) {
+          complexMap.set(apt.complex_id, { complex: apt.complex, apts: [] })
+        }
+        complexMap.get(apt.complex_id).apts.push(apt)
+      } else {
+        ungrouped.push(apt)
+      }
+    }
+    return { grouped: Array.from(complexMap.values()), ungrouped }
+  }, [rows])
+
   function toggleSort(col) {
     setSort((s) => ({ col, dir: s.col === col && s.dir === 'desc' ? 'asc' : 'desc' }))
   }
@@ -78,6 +97,14 @@ export default function ApartmentList() {
     setSelected((s) => {
       const next = new Set(s)
       next.has(id) ? next.delete(id) : next.add(id)
+      return next
+    })
+  }
+
+  function toggleCollapsed(complexId) {
+    setCollapsed((s) => {
+      const next = new Set(s)
+      next.has(complexId) ? next.delete(complexId) : next.add(complexId)
       return next
     })
   }
@@ -95,6 +122,59 @@ export default function ApartmentList() {
     if (!confirm(`Delete "${name}"? This cannot be undone.`)) return
     deleteMut.mutate(id)
     setSelected((s) => { const n = new Set(s); n.delete(id); return n })
+  }
+
+  function ApartmentRow({ apt, indented = false }) {
+    return (
+      <tr
+        className={`border-t border-slate-50 hover:bg-slate-50 transition-colors ${selected.has(apt.id) ? 'bg-blue-50' : ''}`}
+      >
+        <td className="py-2 px-3">
+          <input
+            type="checkbox"
+            className="rounded border-slate-300 text-blue-600"
+            checked={selected.has(apt.id)}
+            onChange={() => toggleSelect(apt.id)}
+          />
+        </td>
+        <td className="py-2 px-3">
+          <Link to={`/apartments/${apt.id}`} className={`font-medium text-slate-900 hover:text-blue-700 block ${indented ? 'pl-5' : ''}`}>
+            {indented && <span className="text-slate-300 mr-1.5">└</span>}
+            {apt.nickname}
+          </Link>
+          {apt.address && !indented && (
+            <div className="text-xs text-slate-400 truncate max-w-[200px]">{apt.address}</div>
+          )}
+          {indented && apt.unit_number && (
+            <div className="text-xs text-slate-400 pl-5">Unit {apt.unit_number}</div>
+          )}
+        </td>
+        <td className="py-2 px-3 text-sm text-slate-700">{formatCurrency(apt.base_rent)}</td>
+        <td className="py-2 px-3 text-sm font-medium text-slate-800">{formatCurrency(apt._total)}</td>
+        <td className="py-2 px-3 text-sm text-slate-600">{formatBedsBaths(apt.bedrooms, apt.bathrooms)}</td>
+        <td className="py-2 px-3 text-sm text-slate-600">{formatSqft(apt.sqft)}</td>
+        <td className="py-2 px-3 text-sm text-slate-600">{formatMinutes(apt.commute_drive_minutes)}</td>
+        <td className="py-2 px-3">
+          <ScoreBadge score={apt._score} />
+        </td>
+        <td className="py-2 px-3">
+          <StatusBadge status={apt.status} />
+        </td>
+        <td className="py-2 px-3">
+          <div className="flex gap-1">
+            <Link to={`/apartments/${apt.id}/edit`} className="p-1.5 rounded hover:bg-slate-100 text-slate-400 hover:text-slate-700 text-xs">
+              Edit
+            </Link>
+            <button
+              className="p-1.5 rounded hover:bg-red-50 text-slate-400 hover:text-red-600"
+              onClick={() => handleDelete(apt.id, apt.nickname)}
+            >
+              <Trash2 size={14} />
+            </button>
+          </div>
+        </td>
+      </tr>
+    )
   }
 
   if (isLoading) return <div className="flex items-center justify-center h-64 text-slate-400">Loading…</div>
@@ -116,7 +196,7 @@ export default function ApartmentList() {
           <input
             type="text"
             className="input pl-8 py-1.5"
-            placeholder="Search by name or address…"
+            placeholder="Search by name, address, or complex…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -164,9 +244,7 @@ export default function ApartmentList() {
           <table className="w-full min-w-[700px]">
             <thead className="bg-slate-50 border-b border-slate-100">
               <tr>
-                <th className="py-2 px-3 w-8">
-                  <span className="sr-only">Select</span>
-                </th>
+                <th className="py-2 px-3 w-8"><span className="sr-only">Select</span></th>
                 {th('nickname', 'Name')}
                 {th('base_rent', 'Base Rent')}
                 {th('total', 'Total/mo')}
@@ -179,52 +257,60 @@ export default function ApartmentList() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((apt) => (
-                <tr
-                  key={apt.id}
-                  className={`border-t border-slate-50 hover:bg-slate-50 transition-colors ${selected.has(apt.id) ? 'bg-blue-50' : ''}`}
-                >
-                  <td className="py-2 px-3">
-                    <input
-                      type="checkbox"
-                      className="rounded border-slate-300 text-blue-600"
-                      checked={selected.has(apt.id)}
-                      onChange={() => toggleSelect(apt.id)}
-                    />
-                  </td>
-                  <td className="py-2 px-3">
-                    <Link to={`/apartments/${apt.id}`} className="font-medium text-slate-900 hover:text-blue-700 block">
-                      {apt.nickname}
-                    </Link>
-                    {apt.address && (
-                      <div className="text-xs text-slate-400 truncate max-w-[200px]">{apt.address}</div>
-                    )}
-                  </td>
-                  <td className="py-2 px-3 text-sm text-slate-700">{formatCurrency(apt.base_rent)}</td>
-                  <td className="py-2 px-3 text-sm font-medium text-slate-800">{formatCurrency(apt._total)}</td>
-                  <td className="py-2 px-3 text-sm text-slate-600">{formatBedsBaths(apt.bedrooms, apt.bathrooms)}</td>
-                  <td className="py-2 px-3 text-sm text-slate-600">{formatSqft(apt.sqft)}</td>
-                  <td className="py-2 px-3 text-sm text-slate-600">{formatMinutes(apt.commute_drive_minutes)}</td>
-                  <td className="py-2 px-3">
-                    <ScoreBadge score={apt._score} />
-                  </td>
-                  <td className="py-2 px-3">
-                    <StatusBadge status={apt.status} />
-                  </td>
-                  <td className="py-2 px-3">
-                    <div className="flex gap-1">
-                      <Link to={`/apartments/${apt.id}/edit`} className="p-1.5 rounded hover:bg-slate-100 text-slate-400 hover:text-slate-700 text-xs">
-                        Edit
-                      </Link>
-                      <button
-                        className="p-1.5 rounded hover:bg-red-50 text-slate-400 hover:text-red-600"
-                        onClick={() => handleDelete(apt.id, apt.nickname)}
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
+              {/* Complex groups */}
+              {grouped.map(({ complex, apts }) => {
+                const isCollapsed = collapsed.has(complex.id)
+                const priceRange = formatRentRange({ base_rent: null, floor_plans: apts.map((a) => ({ base_rent: a.base_rent })) })
+                return (
+                  <>
+                    {/* Complex header row */}
+                    <tr key={`complex-${complex.id}`} className="bg-slate-100 border-t border-slate-200">
+                      <td className="py-2 px-3">
+                        <input
+                          type="checkbox"
+                          className="rounded border-slate-300 text-blue-600"
+                          checked={apts.every((a) => selected.has(a.id))}
+                          onChange={() => {
+                            const allSelected = apts.every((a) => selected.has(a.id))
+                            setSelected((s) => {
+                              const next = new Set(s)
+                              apts.forEach((a) => allSelected ? next.delete(a.id) : next.add(a.id))
+                              return next
+                            })
+                          }}
+                        />
+                      </td>
+                      <td colSpan={9} className="py-2 px-3">
+                        <button
+                          type="button"
+                          onClick={() => toggleCollapsed(complex.id)}
+                          className="flex items-center gap-2 text-sm font-semibold text-slate-700 hover:text-slate-900"
+                        >
+                          {isCollapsed
+                            ? <ChevronRight size={14} className="text-slate-400" />
+                            : <ChevronDown size={14} className="text-slate-400" />}
+                          <Building2 size={14} className="text-slate-400" />
+                          {complex.name}
+                          <span className="font-normal text-slate-400 text-xs">
+                            {apts.length} listing{apts.length !== 1 ? 's' : ''}
+                          </span>
+                          {priceRange && (
+                            <span className="font-normal text-slate-500 text-xs">{priceRange}</span>
+                          )}
+                        </button>
+                      </td>
+                    </tr>
+                    {/* Complex listings (collapsible) */}
+                    {!isCollapsed && apts.map((apt) => (
+                      <ApartmentRow key={apt.id} apt={apt} indented />
+                    ))}
+                  </>
+                )
+              })}
+
+              {/* Ungrouped apartments */}
+              {ungrouped.map((apt) => (
+                <ApartmentRow key={apt.id} apt={apt} />
               ))}
             </tbody>
           </table>

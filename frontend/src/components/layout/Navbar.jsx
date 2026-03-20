@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { NavLink, Link } from 'react-router-dom'
-import { Home, Building2, GitCompare, Settings, Menu, X, Search } from 'lucide-react'
+import { Home, Building2, Landmark, GitCompare, Settings, Menu, X, Search, Map } from 'lucide-react'
 
 const links = [
   { to: '/', label: 'Dashboard', icon: Home, end: true },
   { to: '/apartments', label: 'Apartments', icon: Building2 },
+  { to: '/complexes', label: 'Complexes', icon: Landmark },
   { to: '/search', label: 'Search', icon: Search },
+  { to: '/map', label: 'Map', icon: Map },
   { to: '/compare', label: 'Compare', icon: GitCompare },
   { to: '/settings', label: 'Settings', icon: Settings },
 ]

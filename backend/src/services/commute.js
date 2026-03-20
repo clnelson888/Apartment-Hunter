@@ -1,19 +1,5 @@
 const axios = require('axios');
-
-// ─── Nominatim geocoding (OpenStreetMap) ──────────────────────────────────────
-
-async function geocodeAddress(address) {
-  const resp = await axios.get('https://nominatim.openstreetmap.org/search', {
-    params: { q: address, format: 'json', limit: 1 },
-    headers: { 'User-Agent': 'ApartmentHunterApp/1.0' },
-    timeout: 8000,
-  });
-  const results = resp.data;
-  if (!results || results.length === 0) {
-    throw new Error(`Could not geocode address: "${address}"`);
-  }
-  return { lat: parseFloat(results[0].lat), lng: parseFloat(results[0].lon) };
-}
+const { geocodeAddress } = require('./geocoder');
 
 // ─── OSRM routing (free, no key needed) ──────────────────────────────────────
 
@@ -32,6 +18,30 @@ async function osrmRoute(originCoords, destCoords, profile = 'driving') {
   return {
     duration_seconds: route.duration,
     distance_meters: route.distance,
+  };
+}
+
+/**
+ * Fetch a route with full GeoJSON geometry for map display.
+ * Returns { duration_seconds, distance_meters, geometry } where geometry is a
+ * GeoJSON LineString { type: 'LineString', coordinates: [[lng, lat], ...] }.
+ * Note: Leaflet expects [lat, lng] — callers must swap coordinates.
+ */
+async function osrmRouteWithGeometry(originCoords, destCoords, profile = 'driving') {
+  const profileMap = { driving: 'driving', walking: 'walking', cycling: 'cycling' };
+  const osrmProfile = profileMap[profile] || 'driving';
+  const url =
+    `https://router.project-osrm.org/route/v1/${osrmProfile}/` +
+    `${originCoords.lng},${originCoords.lat};${destCoords.lng},${destCoords.lat}` +
+    `?overview=full&geometries=geojson&steps=false`;
+
+  const resp = await axios.get(url, { timeout: 10000 });
+  const route = resp.data?.routes?.[0];
+  if (!route) throw new Error('No route found');
+  return {
+    duration_seconds: route.duration,
+    distance_meters: route.distance,
+    geometry: route.geometry, // GeoJSON LineString
   };
 }
 
@@ -115,6 +125,9 @@ async function getCommuteTimes(origin, destination, departureTime, googleApiKey)
       geocodeAddress(destination),
     ]);
 
+    if (!originCoords) throw new Error(`Could not geocode origin: "${origin}"`);
+    if (!destCoords) throw new Error(`Could not geocode destination: "${destination}"`);
+
     const [drivingRoute, walkingRoute, cyclingRoute] = await Promise.allSettled([
       osrmRoute(originCoords, destCoords, 'driving'),
       osrmRoute(originCoords, destCoords, 'walking'),
@@ -136,4 +149,4 @@ async function getCommuteTimes(origin, destination, departureTime, googleApiKey)
   }
 }
 
-module.exports = { getCommuteTimes };
+module.exports = { getCommuteTimes, osrmRouteWithGeometry };

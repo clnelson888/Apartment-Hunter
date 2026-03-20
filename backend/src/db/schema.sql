@@ -92,15 +92,69 @@ CREATE TABLE IF NOT EXISTS apartments (
   -- Media
   images TEXT DEFAULT '[]',             -- JSON array of image URLs
 
+  -- Location (geocoded from address)
+  latitude  REAL,
+  longitude REAL,
+
   -- Timestamps
   created_at TEXT DEFAULT (datetime('now')),
   updated_at TEXT DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS floor_plans (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  apartment_id   INTEGER NOT NULL REFERENCES apartments(id) ON DELETE CASCADE,
+  name           TEXT NOT NULL DEFAULT '',
+  bedrooms       REAL,
+  bathrooms      REAL,
+  sqft           INTEGER,
+  base_rent      REAL NOT NULL DEFAULT 0,
+  available_date TEXT,
+  notes          TEXT DEFAULT '',
+  sort_order     INTEGER DEFAULT 0,
+  created_at     TEXT DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_floor_plans_apartment_id
+  ON floor_plans(apartment_id);
+
+CREATE TABLE IF NOT EXISTS complexes (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  name        TEXT NOT NULL DEFAULT '',
+  address     TEXT DEFAULT '',
+  website     TEXT DEFAULT '',
+  created_at  TEXT DEFAULT (datetime('now'))
 );
 
 CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL DEFAULT ''
 );
+
+CREATE TABLE IF NOT EXISTS common_locations (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  name       TEXT NOT NULL DEFAULT '',
+  address    TEXT NOT NULL DEFAULT '',
+  category   TEXT DEFAULT '',   -- 'grocery' | 'gym' | 'work' | 'shopping' | 'other'
+  latitude   REAL,
+  longitude  REAL,
+  created_at TEXT DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS common_location_commutes (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  apartment_id  INTEGER NOT NULL REFERENCES apartments(id) ON DELETE CASCADE,
+  location_id   INTEGER NOT NULL REFERENCES common_locations(id) ON DELETE CASCADE,
+  drive_minutes INTEGER,
+  walk_minutes  INTEGER,
+  bike_minutes  INTEGER,
+  source        TEXT DEFAULT '',
+  calculated_at TEXT DEFAULT (datetime('now')),
+  UNIQUE(apartment_id, location_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_loc_commutes_apt ON common_location_commutes(apartment_id);
+CREATE INDEX IF NOT EXISTS idx_loc_commutes_loc ON common_location_commutes(location_id);
 
 INSERT OR IGNORE INTO settings (key, value) VALUES
   ('google_maps_api_key',   ''),
